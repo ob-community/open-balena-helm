@@ -1,3 +1,4 @@
+{{- if .Values.ui.enabled }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -51,14 +52,28 @@ spec:
         {{- end }}
         ports:
           - name: http
-            containerPort: 8000
+            containerPort: {{ .Values.postgrest.port }}
         securityContext:
           privileged: true
           capabilities:
             add: ["SYS_ADMIN", "SYS_RESOURCE"]
         env:
+        {{- /* PGRST_DB_URI and OPENBALENA_DB_ROLE: emit only when not from external secrets (connectionConfigFromExternalSecret != true) */}}
+        {{- $fromExternal := index .Values.postgrest "connectionConfigFromExternalSecret" }}
+        {{- $emitConnectionEnv := and .Values.global.db.server (eq $fromExternal false) }}
+        {{- if $emitConnectionEnv }}
         - name: OPENBALENA_DB_ROLE
           value: {{ .Values.global.db.role }}
+        - name: PGRST_DB_ANON_ROLE
+          value: {{ .Values.global.db.role }}
+        {{- end }}
+        {{- if not $emitConnectionEnv }}
+        - name: PGRST_DB_ANON_ROLE
+          valueFrom:
+            secretKeyRef:
+              name: {{ index .Values.postgrest "connectionConfigSecretName" | default "openbalena-config" }}
+              key: OPENBALENA_DB_ROLE
+        {{- end }}
         - name: OPENBALENA_DB_USERNAME
           valueFrom:
             secretKeyRef:
@@ -69,6 +84,7 @@ spec:
             secretKeyRef:
               name: openbalena-db-creds
               key: password
+        {{- if $emitConnectionEnv }}
         {{- if .Values.db.enabled }}
         - name: PGRST_DB_URI
           value: postgres://$(OPENBALENA_DB_USERNAME):$(OPENBALENA_DB_PASSWORD)@{{- include "openbalena.fullname" . }}-db:5432/{{ .Values.global.db.name }}
@@ -76,11 +92,24 @@ spec:
         - name: PGRST_DB_URI
           value: postgres://$(OPENBALENA_DB_USERNAME):$(OPENBALENA_DB_PASSWORD)@{{ .Values.global.db.server }}:{{ .Values.global.db.port }}/{{ .Values.global.db.name }}
         {{- end }}
+        {{- end }}
         - name: PGRST_JWT_SECRET
           valueFrom:
             secretKeyRef:
               name: openbalena-api-jwt-auth
               key: secret
+        {{- $corsOrigins := or .Values.postgrest.corsAllowedOrigins (and .Values.global.hostname (printf "https://admin.%s" .Values.global.hostname)) }}
+        {{- if $corsOrigins }}
+        - name: PGRST_SERVER_CORS_ALLOWED_ORIGINS
+          value: {{ $corsOrigins | quote }}
+        {{- end }}
+        {{- with .Values.postgrest.extraEnv }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- with .Values.postgrest.extraEnvFrom }}
+        envFrom:
+        {{- toYaml . | nindent 10 }}
+        {{- end }}
 
       {{- with .Values.postgrest.nodeSelector  }}
       nodeSelector:
@@ -95,3 +124,4 @@ spec:
         {{- toYaml .Values.global.tolerations | nindent 8 }}
         {{- end }}
       {{- end }}
+{{- end }}

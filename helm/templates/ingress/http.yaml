@@ -1,3 +1,4 @@
+{{- if .Values.global.hostname }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -6,11 +7,35 @@ metadata:
   labels:
     {{- include "openbalena.labels" . | nindent 4 }}
   annotations:
+    {{- if eq .Values.ingress.ingressClassName "alb" }}
+    alb.ingress.kubernetes.io/target-type: ip
+    {{- with .Values.ingress.alb }}
+    alb.ingress.kubernetes.io/scheme: {{ .scheme | default "internet-facing" }}
+    alb.ingress.kubernetes.io/listen-ports: {{ .listenPorts | default "[{\"HTTP\": 80}, {\"HTTPS\": 443}]" | quote }}
+    {{- if .sslRedirect }}
+    alb.ingress.kubernetes.io/ssl-redirect: {{ .sslRedirect | quote }}
+    {{- end }}
+    {{- if .certificateArn }}
+    alb.ingress.kubernetes.io/certificate-arn: {{ .certificateArn | quote }}
+    {{- end }}
+    {{- if .inboundCidrs }}
+    alb.ingress.kubernetes.io/inbound-cidrs: {{ .inboundCidrs | quote }}
+    {{- end }}
+    {{- if .securityGroupIds }}
+    alb.ingress.kubernetes.io/security-groups: {{ .securityGroupIds | quote }}
+    {{- end }}
+    {{- else }}
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    {{- end }}
+    {{- end }}
     {{- with .Values.ingress.annotations }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
-    {{- with .Values.ingress.http.annotations }}
+    {{- with .Values.ingress.http }}
+    {{- with .annotations }}
     {{- toYaml . | nindent 4 }}
+    {{- end }}
     {{- end }}
     {{- if .Values.issuers.acme.enabled }}
     cert-manager.io/issuer: {{ .Values.issuers.acme.name }}
@@ -19,11 +44,20 @@ spec:
   tls:
   - hosts:
     - {{ .Values.global.hostname }}
+    {{- if .Values.api.enabled }}
     - api.{{ .Values.global.hostname }}
+    {{- end }}
+    {{- if .Values.registry.enabled }}
     - registry.{{ .Values.global.hostname }}
+    {{- end }}
+    {{- if .Values.vpn.enabled }}
+    - vpn.{{ .Values.global.hostname }}
+    {{- end }}
+    {{- if .Values.ui.enabled }}
     - admin.{{ .Values.global.hostname }}
     - postgrest.{{ .Values.global.hostname }}
     - remote.{{ .Values.global.hostname }}
+    {{- end }}
     {{- if .Values.s3.enabled }}
     - s3.{{ .Values.global.hostname }}
     {{- end }}
@@ -33,9 +67,12 @@ spec:
     {{- if .Values.delta.enabled }}
     - delta.{{ .Values.global.hostname }}
     {{- end }}
+    {{- if not (and (eq .Values.ingress.ingressClassName "alb") (index (index .Values.ingress "alb") "certificateArn")) }}
     secretName: {{ include "openbalena.fullname" . }}-tls
+    {{- end }}
   ingressClassName: {{ .Values.ingress.ingressClassName }}
   rules:
+  {{- if .Values.api.enabled }}
   - host: api.{{ .Values.global.hostname }}
     http:
       paths:
@@ -62,6 +99,8 @@ spec:
             port:
               number: 80
       {{- end }}
+  {{- end }}
+  {{- if .Values.registry.enabled }}
   - host: registry.{{ .Values.global.hostname }}
     http:
       paths:
@@ -72,6 +111,7 @@ spec:
             name: {{ include "openbalena.fullname" . }}-registry
             port:
               number: 80
+  {{- end }}
   {{- if .Values.s3.enabled }}
   - host: s3.{{ .Values.global.hostname }}
     http:
@@ -84,6 +124,7 @@ spec:
             port:
               number: 80
   {{- end }}
+  {{- if .Values.ui.enabled }}
   - host: admin.{{ .Values.global.hostname }}
     http:
       paths:
@@ -114,6 +155,7 @@ spec:
             name: {{ include "openbalena.fullname" . }}-remote
             port:
               number: 80
+  {{- end }}
   {{- if .Values.builder.enabled }}
   - host: builder.{{ .Values.global.hostname }}
     http:
@@ -138,3 +180,4 @@ spec:
             port:
               number: 80
   {{- end }}
+{{- end }}
