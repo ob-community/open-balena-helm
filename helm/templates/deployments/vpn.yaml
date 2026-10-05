@@ -49,7 +49,7 @@ spec:
       {{- end }}
       initContainers:
       - name: wait-for-promtail
-        image: busybox:latest
+        image: {{ .Values.global.promtail.waitImage | default "busybox:latest" }}
         command:
         - /bin/sh
         - -c

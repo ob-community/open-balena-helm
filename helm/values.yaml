@@ -13,6 +13,8 @@ global:
   promtail:
     server:
     port: 1514
+    # init container that waits for the log relay (registry, vpn, s3); needs busybox nc
+    waitImage: busybox:latest
 
   db:
     server:
