@@ -43,7 +43,7 @@ spec:
       {{- end }}
       initContainers:
       - name: wait-for-promtail
-        image: busybox:latest
+        image: {{ .Values.global.promtail.waitImage | default "busybox:latest" }}
         command:
         - /bin/sh
         - -c
@@ -95,7 +95,7 @@ spec:
           value: "https://s3.{{ .Values.global.hostname }}"
         {{- else }}
         - name: REGISTRY2_S3_REGION_ENDPOINT
-          value: "https://{{ .Values.global.s3.server }}"
+          value: "{{ .Values.global.s3.protocol | default "https" }}://{{ .Values.global.s3.server }}"
         {{- end }}
         - name: REGISTRY2_S3_BUCKET
           value: "{{ .Values.global.s3.registryBucket }}"
@@ -163,6 +163,7 @@ spec:
                   ln -s /certs/api/certificate /certs/private/api.{{ .Values.global.hostname }}.pem;
                   ln -s /certs/api/private_key /certs/private/api.{{ .Values.global.hostname }}.key;
                   openssl ec -pubout -outform der -in /certs/api/private_key | sha256sum | head -c 60 | xxd -r -p | base32 | fold -w4 | paste -sd : | tr -d '\n' > /certs/private/api.{{ .Values.global.hostname }}.kid;
+                  {{- if .Values.registry.runtimePackages }}
                   apt-get update; apt-get install -y --no-install-recommends cron rsyslog; apt-get clean; rm -rf /var/lib/apt/lists/*;
                   echo "0 20 * * 6 /usr/local/bin/docker-registry garbage-collect /etc/docker-registry.yml -m" > /etc/cron.d/registry-garbage-collect;
                   chmod 0644 /etc/cron.d/registry-garbage-collect;
@@ -172,6 +173,7 @@ spec:
                     echo 'module(load="imjournal")\nmodule(load="mmjsonparse")\n$imjournalRatelimitInterval 0\n$imjournalRatelimitBurst 0\n*.* action(type="omfwd" Target="{{ .Values.global.promtail.server }}" Port="{{ .Values.global.promtail.port }}" Protocol="tcp" Template="RSYSLOG_SyslogProtocol23Format" TCP_Framing="octet-counted")' > /etc/rsyslog.d/00-promtail-relay.conf; 
                     /usr/sbin/rsyslogd;
                   fi;
+                  {{- end }}
       volumes:
       - name: run
         emptyDir:

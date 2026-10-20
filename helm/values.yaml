@@ -13,6 +13,8 @@ global:
   promtail:
     server:
     port: 1514
+    # init container that waits for the log relay (registry, vpn, s3); needs busybox nc
+    waitImage: busybox:latest
 
   db:
     server:
@@ -31,6 +33,8 @@ global:
 
   s3:
     server:
+    # Scheme for the endpoint the registry, ui, api and helper build from server; unset keeps https.
+    protocol:
     registryBucket: "registry-data"
     registryStoragePath: "/data"
     imageBucket: "image-data"
@@ -48,6 +52,11 @@ global:
     server:
     port: 6379
     clusterMode: false
+    # Redis ACL credentials for the api (REDIS_AUTH, "user:password" or "password"), read from an existing
+    # Secret; unset sends no auth.
+    auth:
+      existingSecret: ""
+      existingSecretKey: auth
 
   keys:
     cookie-secret:
@@ -109,6 +118,7 @@ api:
 
 vpn:
   replicas: 1
+  podAnnotations: {}
   image:
     repository: balena/open-balena-vpn
     tag: "v11.32.6"
@@ -138,6 +148,9 @@ registry:
 
   disableRedirect: false
   disableUploadPurging: true
+  # Install cron (weekly garbage-collect) and rsyslog (journal relay to global.promtail.server) with apt at every
+  # container start. Off: the postStart hook only links the certificates; the registry logs to stdout either way.
+  runtimePackages: true
 
   labels: {}
   annotations: {}
