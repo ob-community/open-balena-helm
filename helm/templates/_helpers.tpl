@@ -61,3 +61,59 @@ Create the name of the service account to use
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
+
+{{/*
+Pod annotation that rolls pods whenever the bundled init scripts change.
+*/}}
+{{- define "openbalena.scriptsChecksum" -}}
+checksum/scripts: {{ include (print .Template.BasePath "/configmaps/scripts.yaml") . | sha256sum }}
+{{- end }}
+
+{{/*
+initContainer that writes the /certs layout (ca-bundle.pem, private/{vpn,dhparam,api}.<tld>.*,
+private/api.<tld>.kid) expected by open-balena-base's configure-balena.sh. It runs before the
+main container starts, replacing postStart symlinks that raced the container entrypoint.
+Pair with "openbalena.certs.volumes" and mount the "certs" volume at /certs in the main container.
+*/}}
+{{- define "openbalena.certs.initContainer" -}}
+- name: prepare-certs
+  image: {{ .Values.global.initImage.repository }}:{{ .Values.global.initImage.tag }}
+  imagePullPolicy: {{ .Values.global.initImage.pullPolicy }}
+  command: ["node", "/scripts/prepare-certs.mjs"]
+  env:
+  - name: TLD
+    value: {{ .Values.global.hostname | quote }}
+  volumeMounts:
+  - name: scripts
+    mountPath: /scripts
+    readOnly: true
+  - name: certs
+    mountPath: /certs
+  - name: cert-vpn
+    mountPath: /secrets/vpn
+    readOnly: true
+  - name: cert-vpn-dhparams
+    mountPath: /secrets/vpn-dhparams
+    readOnly: true
+  - name: cert-api
+    mountPath: /secrets/api
+    readOnly: true
+{{- end }}
+
+{{- define "openbalena.certs.volumes" -}}
+- name: scripts
+  configMap:
+    name: {{ include "openbalena.fullname" . }}-scripts
+- name: certs
+  emptyDir:
+    medium: Memory
+- name: cert-vpn
+  secret:
+    secretName: openbalena-pki-vpn
+- name: cert-vpn-dhparams
+  secret:
+    secretName: openbalena-vpn-dhparams
+- name: cert-api
+  secret:
+    secretName: openbalena-pki-api
+{{- end }}

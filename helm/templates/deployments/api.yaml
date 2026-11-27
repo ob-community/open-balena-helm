@@ -37,24 +37,14 @@ spec:
         {{- with .Values.api.labels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
+      annotations:
+        {{- include "openbalena.scriptsChecksum" . | nindent 8 }}
     spec:
       {{- with (coalesce .Values.api.priorityClassName .Values.global.priorityClassName) }}
       priorityClassName: {{ . | quote }}
       {{- end }}
       initContainers:
-      - name: generate-api-kid
-        image: ubuntu:22.04
-        volumeMounts:
-        - mountPath: /cert-api
-          name: cert-api
-        - mountPath: /cert-api-kid
-          name: cert-api-kid
-        command:
-        - /bin/bash
-        - -c
-        - >
-          apt-get update && apt-get install -y openssl xxd;
-          openssl ec -pubout -outform der -in /cert-api/private_key | sha256sum | head -c 60 | xxd -r -p | base32 | fold -w4 | paste -sd : | tr -d '\n' > /cert-api-kid/api_kid
+      {{- include "openbalena.certs.initContainer" . | nindent 6 }}
       {{- if .Values.db.enabled }}
       - name: wait-for-db
         image: postgres:12
@@ -73,12 +63,18 @@ spec:
             sleep 5;
           done
       {{- end }}
-      - name: generate-options
-        image: ubuntu:22.04
-        volumeMounts:
-        - mountPath: /options
-          name: options
+      # Runs in the api image itself so it patches exactly the source that will run.
+      # Writes edited copies of a few source files (DB options + bundled fixes) into the
+      # api-source volume; the api container mounts them over the originals via subPath.
+      - name: prepare-api-source
+        image: {{ .Values.api.image.repository }}:{{ .Values.api.image.tag }}
+        imagePullPolicy: {{ .Values.api.image.pullPolicy }}
+        command: ["node", "/scripts/prepare-api-source.mjs"]
         env:
+        - name: APP_DIR
+          value: /usr/src/app
+        - name: OUT_DIR
+          value: /patched
         - name: DB_USER
           valueFrom:
             secretKeyRef:
@@ -89,25 +85,28 @@ spec:
             secretKeyRef:
               name: openbalena-db-creds
               key: password
-        command:
-        - /bin/sh
-        - -c
-        - >
-          echo "Generating DB options...";
-          DB_HOST_PRIMARY="{{ if .Values.db.enabled }}{{ include "openbalena.fullname" . }}-db{{ else }}{{ .Values.global.db.server }}{{ end }}";
-          DB_PORT_PRIMARY="{{ if .Values.db.enabled }}5432{{ else }}{{ .Values.global.db.port }}{{ end }}";
-          {{- if .Values.global.db.ssl.enabled -}}
-          EXTRA_OPTIONS="$EXTRA_OPTIONS ssl: { rejectUnauthorized: {{ .Values.global.db.ssl.rejectUnauthorized }} },";
-          {{- end -}}
-          PRIMARY_OPTIONS="primary: {user: '$DB_USER', password: '$DB_PASSWORD', host: '$DB_HOST_PRIMARY', port: $DB_PORT_PRIMARY, database: '{{ .Values.global.db.name }}', $EXTRA_OPTIONS },";
-          {{- if .Values.global.db.replica.enabled -}}
-          DB_HOST_REPLICA="{{ .Values.global.db.replica.server }}";
-          DB_PORT_REPLICA="{{ .Values.global.db.replica.port }}";
-          REPLICA_OPTIONS="replica: {user: '$DB_USER', password: '$DB_PASSWORD', host: '$DB_HOST_REPLICA', port: $DB_PORT_REPLICA, database: '{{ .Values.global.db.name }}', $EXTRA_OPTIONS }, ";
-          {{- end -}}
-          DB_OPTIONS="databaseOptions: {engine: 'postgres', params: { $PRIMARY_OPTIONS $REPLICA_OPTIONS }, },";
-          echo "$DB_OPTIONS" > /options/database;
-          echo "DB options generated.";
+        - name: DB_HOST
+          value: "{{ if .Values.db.enabled }}{{ include "openbalena.fullname" . }}-db{{ else }}{{ .Values.global.db.server }}{{ end }}"
+        - name: DB_PORT
+          value: "{{ if .Values.db.enabled }}5432{{ else }}{{ .Values.global.db.port }}{{ end }}"
+        - name: DB_NAME
+          value: "{{ .Values.global.db.name }}"
+        - name: DB_SSL_ENABLED
+          value: "{{ .Values.global.db.ssl.enabled }}"
+        - name: DB_SSL_REJECT_UNAUTHORIZED
+          value: "{{ .Values.global.db.ssl.rejectUnauthorized }}"
+        - name: DB_REPLICA_ENABLED
+          value: "{{ .Values.global.db.replica.enabled }}"
+        - name: DB_REPLICA_HOST
+          value: "{{ .Values.global.db.replica.server }}"
+        - name: DB_REPLICA_PORT
+          value: "{{ .Values.global.db.replica.port }}"
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+          readOnly: true
+        - name: api-source
+          mountPath: /patched
       containers:
       - name: {{ .Chart.Name }}-api
         image: {{ .Values.api.image.repository }}:{{ .Values.api.image.tag }}
@@ -282,18 +281,22 @@ spec:
           name: run
         - mountPath: /sys/fs/cgroup
           name: cgroup
-        - mountPath: /usr/src/app/options
-          name: options
-        - mountPath: /certs/root
-          name: cert-root
-        - mountPath: /certs/vpn
-          name: cert-vpn
-        - mountPath: /certs/vpn-dhparams
-          name: cert-vpn-dhparams
-        - mountPath: /certs/api
-          name: cert-api
-        - mountPath: /certs/api-kid
-          name: cert-api-kid
+        # Populated by the prepare-certs initContainer before this container starts
+        - mountPath: /certs
+          name: certs
+        # Source files edited by the prepare-api-source initContainer (DB options + bundled fixes)
+        - mountPath: /usr/src/app/init.ts
+          name: api-source
+          subPath: init.ts
+        - mountPath: /usr/src/app/src/features/ci-cd/hooks/release-versioning.ts
+          name: api-source
+          subPath: src/features/ci-cd/hooks/release-versioning.ts
+        - mountPath: /usr/src/app/src/features/device-logs/lib/store.ts
+          name: api-source
+          subPath: src/features/device-logs/lib/store.ts
+        - mountPath: /usr/src/app/src/features/os-config/index.ts
+          name: api-source
+          subPath: src/features/os-config/index.ts
         lifecycle:
           postStart:
             exec:
@@ -301,25 +304,9 @@ spec:
                 - "sh"
                 - "-c"
                 - >
-                  mkdir /balena;
+                  mkdir -p /balena;
                   touch /balena/{{ .Values.global.hostname }}.env;
-                  mkdir /certs/private;
-                  ln -s /certs/vpn/issuing_ca /certs/ca-bundle.pem;
-                  ln -s /certs/vpn/certificate /certs/private/vpn.{{ .Values.global.hostname }}.pem;
-                  ln -s /certs/vpn/private_key /certs/private/vpn.{{ .Values.global.hostname }}.key;
-                  ln -s /certs/vpn-dhparams/dhparams /certs/private/dhparam.{{ .Values.global.hostname }}.pem;
-                  ln -s /certs/api/certificate /certs/private/api.{{ .Values.global.hostname }}.pem;
-                  ln -s /certs/api/private_key /certs/private/api.{{ .Values.global.hostname }}.key;
-                  ln -s /certs/api-kid/api_kid /certs/private/api.{{ .Values.global.hostname }}.kid;
                   if test "{{ .Values.global.promtail.server }}"; then echo 'module(load="imjournal")\nmodule(load="mmjsonparse")\n$imjournalRatelimitInterval 0\n$imjournalRatelimitBurst 0\n*.* action(type="omfwd" Target="{{ .Values.global.promtail.server }}" Port="{{ .Values.global.promtail.port }}" Protocol="tcp" Template="RSYSLOG_SyslogProtocol23Format" TCP_Framing="octet-counted")' > /etc/rsyslog.d/00-promtail-relay.conf; fi;
-                  cd /usr/src/app;
-                  wget -q https://github.com/balena-io/open-balena-api/commit/bb9254f4a7d44aed712463e3c418e915129a43f9.patch;
-                  patch -p1 < bb9254f4a7d44aed712463e3c418e915129a43f9.patch;
-                  wget -q https://github.com/balena-io/open-balena-api/commit/f5161acf0c72242a663acc0bee5216210684a542.patch;
-                  patch -p1 < f5161acf0c72242a663acc0bee5216210684a542.patch;
-                  wget -q https://github.com/balena-io/open-balena-api/commit/242ca68fa4e371e0aa0a5ff9d5682ee28fe89fd9.patch;
-                  patch -p1 < 242ca68fa4e371e0aa0a5ff9d5682ee28fe89fd9.patch;
-                  sed -i "/onInitHooks,/r /usr/src/app/options/database" /usr/src/app/init.ts
       volumes:
       - name: run
         emptyDir:
@@ -327,22 +314,9 @@ spec:
       - name: cgroup
         emptyDir:
           medium: Memory
-      - name: options
+      - name: api-source
         emptyDir: {}
-      - name: cert-api-kid
-        emptyDir: {}
-      - name: cert-root
-        secret:
-          secretName: openbalena-pki-root
-      - name: cert-vpn
-        secret:
-          secretName: openbalena-pki-vpn
-      - name: cert-vpn-dhparams
-        secret:
-          secretName: openbalena-vpn-dhparams
-      - name: cert-api
-        secret:
-          secretName: openbalena-pki-api
+      {{- include "openbalena.certs.volumes" . | nindent 6 }}
 
       {{- with .Values.api.nodeSelector  }}
       nodeSelector:

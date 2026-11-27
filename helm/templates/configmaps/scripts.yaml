@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "openbalena.fullname" . }}-scripts
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "openbalena.labels" . | nindent 4 }}
+data:
+  prepare-certs.mjs: |-
+    {{- .Files.Get "files/prepare-certs.mjs" | nindent 4 }}
+  prepare-api-source.mjs: |-
+    {{- .Files.Get "files/prepare-api-source.mjs" | nindent 4 }}

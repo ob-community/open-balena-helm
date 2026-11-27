@@ -37,11 +37,14 @@ spec:
         {{- with .Values.registry.labels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
+      annotations:
+        {{- include "openbalena.scriptsChecksum" . | nindent 8 }}
     spec:
       {{- with (coalesce .Values.registry.priorityClassName .Values.global.priorityClassName) }}
       priorityClassName: {{ . | quote }}
       {{- end }}
       initContainers:
+      {{- include "openbalena.certs.initContainer" . | nindent 6 }}
       - name: wait-for-promtail
         image: busybox:latest
         command:
@@ -138,14 +141,9 @@ spec:
           name: run
         - mountPath: /sys/fs/cgroup
           name: cgroup
-        - mountPath: /certs/root
-          name: cert-root
-        - mountPath: /certs/vpn
-          name: cert-vpn
-        - mountPath: /certs/vpn-dhparams
-          name: cert-vpn-dhparams
-        - mountPath: /certs/api
-          name: cert-api
+        # Populated by the prepare-certs initContainer before this container starts
+        - mountPath: /certs
+          name: certs
         lifecycle:
           postStart:
             exec:
@@ -153,16 +151,8 @@ spec:
                 - "sh"
                 - "-c"
                 - >
-                  mkdir /balena;
+                  mkdir -p /balena;
                   touch /balena/{{ .Values.global.hostname }}.env;
-                  mkdir /certs/private;
-                  ln -s /certs/vpn/issuing_ca /certs/ca-bundle.pem;
-                  ln -s /certs/vpn/certificate /certs/private/vpn.{{ .Values.global.hostname }}.pem;
-                  ln -s /certs/vpn/private_key /certs/private/vpn.{{ .Values.global.hostname }}.key;
-                  ln -s /certs/vpn-dhparams/dhparams /certs/private/dhparam.{{ .Values.global.hostname }}.pem;
-                  ln -s /certs/api/certificate /certs/private/api.{{ .Values.global.hostname }}.pem;
-                  ln -s /certs/api/private_key /certs/private/api.{{ .Values.global.hostname }}.key;
-                  openssl ec -pubout -outform der -in /certs/api/private_key | sha256sum | head -c 60 | xxd -r -p | base32 | fold -w4 | paste -sd : | tr -d '\n' > /certs/private/api.{{ .Values.global.hostname }}.kid;
                   apt-get update; apt-get install -y --no-install-recommends cron rsyslog; apt-get clean; rm -rf /var/lib/apt/lists/*;
                   echo "0 20 * * 6 /usr/local/bin/docker-registry garbage-collect /etc/docker-registry.yml -m" > /etc/cron.d/registry-garbage-collect;
                   chmod 0644 /etc/cron.d/registry-garbage-collect;
@@ -179,18 +169,7 @@ spec:
       - name: cgroup
         emptyDir:
           medium: Memory
-      - name: cert-root
-        secret:
-          secretName: openbalena-pki-root
-      - name: cert-vpn
-        secret:
-          secretName: openbalena-pki-vpn
-      - name: cert-vpn-dhparams
-        secret:
-          secretName: openbalena-vpn-dhparams
-      - name: cert-api
-        secret:
-          secretName: openbalena-pki-api
+      {{- include "openbalena.certs.volumes" . | nindent 6 }}
 
       {{- with .Values.registry.nodeSelector  }}
       nodeSelector:

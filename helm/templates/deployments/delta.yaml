@@ -78,25 +78,23 @@ spec:
           mountPath: /var/lib/balena-engine
         - name: delta-rsync-storage
           mountPath: /delta-rsync
-        - name: cert-api
-          mountPath: /certs/api
-        lifecycle:
-          postStart:
-            exec:
-              command:
-                - "sh"
-                - "-c"
-                - >
-                  mkdir /certs/private;
-                  ln -s /certs/api/certificate /certs/private/api.{{ .Values.global.hostname }}.pem;
+        # api certificate at /certs/private/api.<tld>.pem, present before the container starts
+        - name: certs
+          mountPath: /certs
+          readOnly: true
       volumes:
       - name: balena-engine-storage
         emptyDir: {}
       - name: delta-rsync-storage
         emptyDir: {}
-      - name: cert-api
-        secret:
-          secretName: openbalena-pki-api
+      - name: certs
+        projected:
+          sources:
+          - secret:
+              name: openbalena-pki-api
+              items:
+              - key: certificate
+                path: private/api.{{ .Values.global.hostname }}.pem
       {{- with .Values.delta.nodeSelector  }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
