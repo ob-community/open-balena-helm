@@ -45,20 +45,20 @@ spec:
       {{- end }}
       initContainers:
       {{- include "openbalena.certs.initContainer" . | nindent 6 }}
-      - name: wait-for-promtail
-        image: busybox:latest
-        command:
-        - /bin/sh
-        - -c
-        - >
-          until nc -vz {{ .Values.global.promtail.server }} {{ .Values.global.promtail.port }};
-            do echo "Waiting for {{ .Values.global.promtail.server }}:{{ .Values.global.promtail.port }}";
-            sleep 1;
-          done
       containers:
       - name: {{ .Chart.Name }}-registry
         image: {{ .Values.registry.image.repository }}:{{ .Values.registry.image.tag }}
         imagePullPolicy: {{ .Values.registry.image.pullPolicy }}
+        # Same steps as the image's ENTRYPOINT (open-balena-base /usr/bin/confd-entry.sh) but without
+        # its `set -x`, which writes every loaded env var - including S3 and registry secrets - to the log.
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -a
+          [[ -f /usr/bin/configure-balena.sh ]] && /usr/bin/configure-balena.sh
+          [[ -f /etc/docker.env ]] && source /etc/docker.env
+          [[ -f /usr/src/app/config/env ]] && source /usr/src/app/config/env
+          exec /usr/src/app/entry.sh
         {{- with (coalesce .Values.registry.resources .Values.global.resources) }}
         resources:
           {{- toYaml . | nindent 10 }}
@@ -66,6 +66,14 @@ spec:
         ports:
           - name: http
             containerPort: 80
+        # registry answers 200 on / (and 401 on /v2/ without a token)
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          failureThreshold: 3
         securityContext:
           privileged: true
           capabilities:
@@ -89,10 +97,6 @@ spec:
           value: "127.0.0.1:6379"
         - name: REGISTRY2_CACHE_DB
           value: "0"
-        - name: REGISTRY2_CACHE_MAXMEMORY_MB
-          value: "1024" # Megabytes
-        - name: REGISTRY2_CACHE_MAXMEMORY_POLICY
-          value: "allkeys-lru"
         {{- if .Values.s3.enabled }}
         - name: REGISTRY2_S3_REGION_ENDPOINT
           value: "https://s3.{{ .Values.global.hostname }}"
@@ -100,6 +104,10 @@ spec:
         - name: REGISTRY2_S3_REGION_ENDPOINT
           value: "https://{{ .Values.global.s3.server }}"
         {{- end }}
+        # open-balena-registry >= 3 (distribution v3) no longer implies path-style addressing when a
+        # region endpoint is set; MinIO and most S3-compatible stores need it.
+        - name: REGISTRY2_S3_FORCEPATHSTYLE
+          value: {{ .Values.registry.s3ForcePathStyle | quote }}
         - name: REGISTRY2_S3_BUCKET
           value: "{{ .Values.global.s3.registryBucket }}"
         - name: REGISTRY2_STORAGEPATH
@@ -136,39 +144,14 @@ spec:
           value: "{{ .Values.global.s3.cloudfront.privatekey }}"
         {{- end }}
 
+        # Populated by the prepare-certs initContainer before this container starts, including
+        # private/api.<tld>.jwks.json, which open-balena-registry >= 3 requires for token auth.
         volumeMounts:
-        - mountPath: /run
-          name: run
-        - mountPath: /sys/fs/cgroup
-          name: cgroup
-        # Populated by the prepare-certs initContainer before this container starts
         - mountPath: /certs
           name: certs
-        lifecycle:
-          postStart:
-            exec:
-              command:
-                - "sh"
-                - "-c"
-                - >
-                  mkdir -p /balena;
-                  touch /balena/{{ .Values.global.hostname }}.env;
-                  apt-get update; apt-get install -y --no-install-recommends cron rsyslog; apt-get clean; rm -rf /var/lib/apt/lists/*;
-                  echo "0 20 * * 6 /usr/local/bin/docker-registry garbage-collect /etc/docker-registry.yml -m" > /etc/cron.d/registry-garbage-collect;
-                  chmod 0644 /etc/cron.d/registry-garbage-collect;
-                  crontab /etc/cron.d/registry-garbage-collect;
-                  service cron start;
-                  if test "{{ .Values.global.promtail.server }}"; then 
-                    echo 'module(load="imjournal")\nmodule(load="mmjsonparse")\n$imjournalRatelimitInterval 0\n$imjournalRatelimitBurst 0\n*.* action(type="omfwd" Target="{{ .Values.global.promtail.server }}" Port="{{ .Values.global.promtail.port }}" Protocol="tcp" Template="RSYSLOG_SyslogProtocol23Format" TCP_Framing="octet-counted")' > /etc/rsyslog.d/00-promtail-relay.conf; 
-                    /usr/sbin/rsyslogd;
-                  fi;
+      # No postStart: the registry logs to stdout, and the old in-container garbage-collect cron
+      # (apt-get install cron at every start) is not carried over.
       volumes:
-      - name: run
-        emptyDir:
-          medium: Memory
-      - name: cgroup
-        emptyDir:
-          medium: Memory
       {{- include "openbalena.certs.volumes" . | nindent 6 }}
 
       {{- with .Values.registry.nodeSelector  }}

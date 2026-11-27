@@ -47,16 +47,24 @@ spec:
       {{- end }}
       initContainers:
       {{- include "openbalena.certs.initContainer" . | nindent 6 }}
-      - name: wait-for-promtail
-        image: busybox:latest
-        command:
-        - /bin/sh
-        - -c
-        - >
-          until nc -vz {{ .Values.global.promtail.server }} {{ .Values.global.promtail.port }};
-            do echo "Waiting for {{ .Values.global.promtail.server }}:{{ .Values.global.promtail.port }}";
-            sleep 1;
-          done
+      # Runs in the vpn image itself (open-balena-vpn >= 12 runs its TypeScript source directly) and
+      # writes a fixed copy of src/utils/haproxy.ts, mounted over the original via subPath.
+      # See files/prepare-vpn-source.mjs (balena-io/open-balena-vpn#872).
+      - name: prepare-vpn-source
+        image: {{ .Values.vpn.image.repository }}:{{ .Values.vpn.image.tag }}
+        imagePullPolicy: {{ .Values.vpn.image.pullPolicy }}
+        command: ["node", "/scripts/prepare-vpn-source.mjs"]
+        env:
+        - name: APP_DIR
+          value: /usr/src/app
+        - name: OUT_DIR
+          value: /patched
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+          readOnly: true
+        - name: vpn-source
+          mountPath: /patched
       containers:
       - name: {{ .Chart.Name }}-vpn
         image: {{ .Values.vpn.image.repository }}:{{ .Values.vpn.image.tag }}
@@ -70,6 +78,14 @@ spec:
           containerPort: 443
         - name: tunnel
           containerPort: 3128
+        # haproxy inside the container answers /ping on :80, and fails it when no vpn worker is up
+        readinessProbe:
+          httpGet:
+            path: /ping
+            port: 80
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          failureThreshold: 3
         securityContext:
           privileged: true
           capabilities:
@@ -96,6 +112,10 @@ spec:
           value: "{{ index .Values "vpn" "instanceCount" }}"
         - name: VPN_HAPROXY_USEPROXYPROTOCOL
           value: "false"
+        # open-balena-vpn defaults this to true, which also turns on `set -x` in its start script and
+        # writes secrets (e.g. VPN_SERVICE_API_KEY) to the container log. Enable only for troubleshooting.
+        - name: VPN_VERBOSE_LOGS
+          value: {{ .Values.vpn.verboseLogs | quote }}
         - name: VPN_SERVICE_API_KEY
           valueFrom:
             secretKeyRef:
@@ -106,32 +126,20 @@ spec:
         - name: VPN_SERVICE_REGISTER_INTERFACE
           value: "eth0"
         volumeMounts:
-        - mountPath: /run
-          name: run
-        - mountPath: /sys/fs/cgroup
-          name: cgroup
         - mountPath: /etc/podinfo
           name: podinfo
         # Populated by the prepare-certs initContainer before this container starts
         - mountPath: /certs
           name: certs
-        lifecycle:
-          postStart:
-            exec:
-              command:
-                - "sh"
-                - "-c"
-                - >
-                  mkdir -p /balena;
-                  touch /balena/{{ .Values.global.hostname }}.env;
-                  if test "{{ .Values.global.promtail.server }}"; then echo 'module(load="imjournal")\nmodule(load="mmjsonparse")\n$imjournalRatelimitInterval 0\n$imjournalRatelimitBurst 0\n*.* action(type="omfwd" Target="{{ .Values.global.promtail.server }}" Port="{{ .Values.global.promtail.port }}" Protocol="tcp" Template="RSYSLOG_SyslogProtocol23Format" TCP_Framing="octet-counted")' > /etc/rsyslog.d/00-promtail-relay.conf; fi;
+        # haproxy registration fix written by the prepare-vpn-source initContainer
+        - mountPath: /usr/src/app/src/utils/haproxy.ts
+          name: vpn-source
+          subPath: src/utils/haproxy.ts
+      # open-balena-vpn >= 12 runs under s6-overlay: no systemd (/run, /sys/fs/cgroup mounts) and
+      # no journald/rsyslog relay; logs go to container stdout.
       volumes:
-      - name: run
-        emptyDir:
-          medium: Memory
-      - name: cgroup
-        emptyDir:
-          medium: Memory
+      - name: vpn-source
+        emptyDir: {}
       {{- include "openbalena.certs.volumes" . | nindent 6 }}
       - name: podinfo
         downwardAPI:

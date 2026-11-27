@@ -119,7 +119,7 @@ vpn:
   replicas: 1
   image:
     repository: balena/open-balena-vpn
-    tag: "v11.32.6"
+    tag: "12.4.5@sha256:ac93fb5d6ac53578b6224275465f86f90157372edf501e08c724537181061a4b"
     pullPolicy: IfNotPresent
 
   labels: {}
@@ -136,12 +136,16 @@ vpn:
 
   sentry-dsn: ""
   instanceCount: 1
+  # Verbose vpn logging. Off by default: when on, the vpn start script runs with `set -x` and logs secrets.
+  verboseLogs: false
 
 registry:
   replicas: 1
+  # Path-style S3 addressing (needed for MinIO); open-balena-registry >= 3 no longer implies it.
+  s3ForcePathStyle: true
   image:
     repository: balena/open-balena-registry
-    tag: "v2.41.27"
+    tag: "3.1.26@sha256:d6cb9717cf7c0c786821bfea1e501178d40244706a6eb25ec51fb245f2c174b0"
     pullPolicy: IfNotPresent
 
   disableRedirect: false

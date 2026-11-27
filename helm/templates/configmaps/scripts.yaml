@@ -10,3 +10,5 @@ data:
     {{- .Files.Get "files/prepare-certs.mjs" | nindent 4 }}
   prepare-api-source.mjs: |-
     {{- .Files.Get "files/prepare-api-source.mjs" | nindent 4 }}
+  prepare-vpn-source.mjs: |-
+    {{- .Files.Get "files/prepare-vpn-source.mjs" | nindent 4 }}
