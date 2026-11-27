@@ -91,10 +91,19 @@ spec:
           value: https://remote.{{ .Values.global.hostname }}
         - name: REACT_APP_OPEN_BALENA_API_URL
           value: https://api.{{ .Values.global.hostname }}
+        # open-balena-api version the UI adapts its field mappings to (e.g. "v35.0.5").
+        # Defaults to the api image tag with any "@sha256:..." digest removed.
         - name: REACT_APP_OPEN_BALENA_API_VERSION
-          value: {{ .Values.api.image.tag }}
+          value: {{ .Values.ui.apiVersion | default (first (splitList "@" (toString .Values.api.image.tag))) | quote }}
         - name: REACT_APP_BANNER_IMAGE
           value: {{ .Values.ui.bannerImage }}
+        # In-cluster PostgREST used server-side by open-balena-ui >= 0.8 (/admin-db routes).
+        # Unlike REACT_APP_OPEN_BALENA_POSTGREST_URL above (only used by ui < 0.8), it never leaves the cluster.
+        - name: OPEN_BALENA_POSTGREST_URL
+          value: {{ .Values.ui.postgrestUrl | default (printf "http://%s-postgrest.%s.svc.cluster.local" (include "openbalena.fullname" .) .Release.Namespace) | quote }}
+        {{- with .Values.ui.extraEnv }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
 
       {{- with .Values.ui.nodeSelector  }}
       nodeSelector:

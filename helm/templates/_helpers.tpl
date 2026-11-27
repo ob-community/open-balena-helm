@@ -64,9 +64,11 @@ Create the name of the service account to use
 
 {{/*
 Pod annotation that rolls pods whenever the bundled init scripts change.
+Hashes only the script contents (not the rendered ConfigMap, whose labels include the
+chart version), so a chart version bump alone does not restart api/vpn/registry.
 */}}
 {{- define "openbalena.scriptsChecksum" -}}
-checksum/scripts: {{ include (print .Template.BasePath "/configmaps/scripts.yaml") . | sha256sum }}
+checksum/scripts: {{ printf "%s\n%s" (.Files.Get "files/prepare-certs.mjs") (.Files.Get "files/prepare-api-source.mjs") | sha256sum }}
 {{- end }}
 
 {{/*

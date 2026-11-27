@@ -22,7 +22,9 @@ spec:
     - api.{{ .Values.global.hostname }}
     - registry.{{ .Values.global.hostname }}
     - admin.{{ .Values.global.hostname }}
+    {{- if .Values.postgrest.ingress.enabled }}
     - postgrest.{{ .Values.global.hostname }}
+    {{- end }}
     - remote.{{ .Values.global.hostname }}
     {{- if .Values.s3.enabled }}
     - s3.{{ .Values.global.hostname }}
@@ -94,6 +96,10 @@ spec:
             name: {{ include "openbalena.fullname" . }}-ui
             port:
               number: 80
+  {{- if .Values.postgrest.ingress.enabled }}
+  # Public PostgREST is only needed by open-balena-ui < 0.8 (browser calls it directly).
+  # It exposes the database (as the configured db role) to any valid API JWT; disable it
+  # once the UI is >= 0.8, which reaches PostgREST in-cluster via OPEN_BALENA_POSTGREST_URL.
   - host: postgrest.{{ .Values.global.hostname }}
     http:
       paths:
@@ -104,6 +110,7 @@ spec:
             name: {{ include "openbalena.fullname" . }}-postgrest
             port:
               number: 80
+  {{- end }}
   - host: remote.{{ .Values.global.hostname }}
     http:
       paths:

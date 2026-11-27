@@ -74,13 +74,16 @@ spec:
           value: postgres://$(OPENBALENA_DB_USERNAME):$(OPENBALENA_DB_PASSWORD)@{{- include "openbalena.fullname" . }}-db:5432/{{ .Values.global.db.name }}
         {{- else }}
         - name: PGRST_DB_URI
-          value: postgres://$(OPENBALENA_DB_USERNAME):$(OPENBALENA_DB_PASSWORD)@{{ .Values.global.db.server }}:{{ .Values.global.db.port }}/{{ .Values.global.db.name }}
+          value: postgres://$(OPENBALENA_DB_USERNAME):$(OPENBALENA_DB_PASSWORD)@{{ .Values.global.db.server }}:{{ .Values.global.db.port }}/{{ .Values.global.db.name }}{{ if .Values.global.db.ssl.enabled }}?sslmode={{ if .Values.global.db.ssl.rejectUnauthorized }}verify-full{{ else }}require{{ end }}{{ end }}
         {{- end }}
         - name: PGRST_JWT_SECRET
           valueFrom:
             secretKeyRef:
               name: openbalena-api-jwt-auth
               key: secret
+        {{- with .Values.postgrest.extraEnv }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
 
       {{- with .Values.postgrest.nodeSelector  }}
       nodeSelector:

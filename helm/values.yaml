@@ -260,10 +260,16 @@ ui:
     externalIPs: []
   sentry-dsn: ""
   image:
-    repository: harmonidcaputo/open-balena-ui
-    tag: latest
-    pullPolicy: Always
+    repository: obcommunity/open-balena-ui
+    tag: "0.9.4@sha256:0e125d85041e1a36e687a1b6bb4c6a0f8c1556d7cf6e42e796268c3c9693d80a"
+    pullPolicy: IfNotPresent
   bannerImage:
+  # open-balena-api version reported to the UI (e.g. "v52.2.3"). Empty = api.image.tag without any "@sha256:" digest.
+  apiVersion: ""
+  # In-cluster PostgREST URL used server-side by the UI (>= 0.8). Empty = http://<fullname>-postgrest.<namespace>.svc.cluster.local
+  postgrestUrl: ""
+  # Additional env vars for the UI container (list of {name, value|valueFrom}), e.g. optional RBAC / Host OS sync settings
+  extraEnv: []
 
 remote:
   replicas: 1
@@ -280,9 +286,9 @@ remote:
     externalIPs: []
   sentry-dsn: ""
   image:
-    repository: harmonidcaputo/open-balena-remote
-    tag: latest
-    pullPolicy: Always
+    repository: obcommunity/open-balena-remote
+    tag: "1.0.0@sha256:8bdae9cb6700cb1bb4f0d52efec3e532a42cb3e71dea90121d6823b5312cf467"
+    pullPolicy: IfNotPresent
 
 postgrest:
   replicas: 1
@@ -298,17 +304,22 @@ postgrest:
     externalIPs: []
   sentry-dsn: ""
   image:
-    repository: harmonidcaputo/open-balena-postgrest
-    tag: latest
-    pullPolicy: Always
+    repository: obcommunity/open-balena-postgrest
+    tag: "0.1.5@sha256:a2d5f1794568f5f9288bb18d3b6ec13fc1ba64b8673812a0ca76dbcfac34a6d2"
+    pullPolicy: IfNotPresent
+  # Public postgrest.<hostname> ingress. Only open-balena-ui < 0.8 needs it; it exposes the DB to any valid
+  # API JWT, so disable it once the UI is >= 0.8.
+  ingress:
+    enabled: true
+  extraEnv: []
 
 builder:
   enabled: true
   replicas: 1
   image:
-    repository: harmonidcaputo/open-balena-builder
-    tag: "latest"
-    pullPolicy: Always
+    repository: obcommunity/open-balena-builder
+    tag: "1.0.1@sha256:0cb0df7a6e584eb587cb0f47f7a43161db9e8cf807363d6d2b74b47db8fd4d2c"
+    pullPolicy: IfNotPresent
 
   labels: {}
   annotations: {}
@@ -389,9 +400,9 @@ delta:
   enabled: true
   replicas: 1
   image:
-    repository: harmonidcaputo/open-balena-delta
-    tag: "latest"
-    pullPolicy: Always
+    repository: obcommunity/open-balena-delta
+    tag: "1.0.0@sha256:ae4b6de76a30344bbafbf667c7bb67f9904f8a9b0e5b8c80263c0e2c0fd0ef17"
+    pullPolicy: IfNotPresent
 
   labels: {}
   annotations: {}
@@ -414,9 +425,10 @@ helper:
   enabled: true
   replicas: 1
   image:
-    repository: harmonidcaputo/open-balena-helper
-    tag: "latest"
-    pullPolicy: Always
+    repository: obcommunity/open-balena-helper
+    tag: "0.2.3@sha256:d0a5b881f8275993bf00990f78bd4908a6b5763e67936679df0dba123c2141d6"
+    pullPolicy: IfNotPresent
+  extraEnv: []
 
   labels: {}
   annotations: {}
