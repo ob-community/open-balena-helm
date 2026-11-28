@@ -91,9 +91,11 @@ ingress:
 
 api:
   replicas: 1
+  # startupProbe allowance (x 10s) before liveness checks begin; covers database migrations on upgrade.
+  startupProbeFailureThreshold: 60
   image:
     repository: balena/open-balena-api
-    tag: "v35.0.5"
+    tag: "52.2.3@sha256:f8859139063f122e43a40e03bbfcd12d273dd65933d69c6b7f8be8d0d1123397"
     pullPolicy: IfNotPresent
 
   labels: {}
@@ -265,7 +267,7 @@ ui:
   sentry-dsn: ""
   image:
     repository: obcommunity/open-balena-ui
-    tag: "0.9.4@sha256:0e125d85041e1a36e687a1b6bb4c6a0f8c1556d7cf6e42e796268c3c9693d80a"
+    tag: "0.9.6@sha256:0f357e2ac838ac8b50eb27345731164b4a6028ea3d76e5239990bd6955ebca7c"
     pullPolicy: IfNotPresent
   bannerImage:
   # open-balena-api version reported to the UI (e.g. "v52.2.3"). Empty = api.image.tag without any "@sha256:" digest.

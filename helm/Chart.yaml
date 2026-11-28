@@ -2,8 +2,8 @@ apiVersion: v2
 name: openbalena
 description: openbalena helm chart
 type: application
-version: 2.4.2
-appVersion: v35.0.5
+version: 2.5.3
+appVersion: v52.2.3
 keywords:
 - balena
 - openbalena

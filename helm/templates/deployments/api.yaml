@@ -118,18 +118,24 @@ spec:
         ports:
           - name: http
             containerPort: 80
+        # The API runs pending database migrations before it starts serving, which can take a while on
+        # an upgrade. Liveness only starts once this has succeeded, so it never kills a pod mid-migration.
+        startupProbe:
+          httpGet:
+            path: /ping
+            port: 80
+          periodSeconds: 10
+          failureThreshold: {{ .Values.api.startupProbeFailureThreshold }}
         readinessProbe:
           httpGet:
             path: /ping
             port: 80
-          initialDelaySeconds: 10
           periodSeconds: 10
           failureThreshold: 3
         livenessProbe:
           httpGet:
             path: /ping
             port: 80
-          initialDelaySeconds: 60
           periodSeconds: 10
           failureThreshold: 3
         securityContext:
@@ -160,12 +166,14 @@ spec:
               key: authorized-keys
         - name: HOST
           value: "api.{{ .Values.global.hostname }}"
+        # open-balena-api >= 50 (AWS SDK v3) needs a full URL here; a bare hostname makes every worker
+        # crash with "TypeError: Invalid URL" at startup.
         {{- if .Values.s3.enabled }}
         - name: IMAGE_STORAGE_ENDPOINT
-          value: "s3.{{ .Values.global.hostname }}"
+          value: "https://s3.{{ .Values.global.hostname }}"
         {{- else }}
         - name: IMAGE_STORAGE_ENDPOINT
-          value: "{{ .Values.global.s3.server }}"
+          value: "https://{{ trimPrefix "https://" .Values.global.s3.server }}"
         {{- end }}
         - name: IMAGE_STORAGE_BUCKET
           value: "{{ index .Values "global" "s3" "imageBucket" }}"
@@ -277,10 +285,6 @@ spec:
         - name: HIDE_UNVERSIONED_ENDPOINT
           value: "false"
         volumeMounts:
-        - mountPath: /run
-          name: run
-        - mountPath: /sys/fs/cgroup
-          name: cgroup
         # Populated by the prepare-certs initContainer before this container starts
         - mountPath: /certs
           name: certs
@@ -297,23 +301,9 @@ spec:
         - mountPath: /usr/src/app/src/features/os-config/index.ts
           name: api-source
           subPath: src/features/os-config/index.ts
-        lifecycle:
-          postStart:
-            exec:
-              command:
-                - "sh"
-                - "-c"
-                - >
-                  mkdir -p /balena;
-                  touch /balena/{{ .Values.global.hostname }}.env;
-                  if test "{{ .Values.global.promtail.server }}"; then echo 'module(load="imjournal")\nmodule(load="mmjsonparse")\n$imjournalRatelimitInterval 0\n$imjournalRatelimitBurst 0\n*.* action(type="omfwd" Target="{{ .Values.global.promtail.server }}" Port="{{ .Values.global.promtail.port }}" Protocol="tcp" Template="RSYSLOG_SyslogProtocol23Format" TCP_Framing="octet-counted")' > /etc/rsyslog.d/00-promtail-relay.conf; fi;
+      # open-balena-api >= 43 runs under s6-overlay: no systemd (/run, /sys/fs/cgroup mounts) and no
+      # journald/rsyslog relay; logs go to container stdout. /balena is created by the base image.
       volumes:
-      - name: run
-        emptyDir:
-          medium: Memory
-      - name: cgroup
-        emptyDir:
-          medium: Memory
       - name: api-source
         emptyDir: {}
       {{- include "openbalena.certs.volumes" . | nindent 6 }}

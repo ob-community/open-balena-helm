@@ -92,9 +92,10 @@ spec:
         - name: REACT_APP_OPEN_BALENA_API_URL
           value: https://api.{{ .Values.global.hostname }}
         # open-balena-api version the UI adapts its field mappings to (e.g. "v35.0.5").
-        # Defaults to the api image tag with any "@sha256:..." digest removed.
+        # Defaults to the api image tag with any "@sha256:..." digest removed and a "v" prefix ensured
+        # (upstream tags are "52.2.3" since v43; older ones were "v35.0.5"; the UI parses "v<semver>").
         - name: REACT_APP_OPEN_BALENA_API_VERSION
-          value: {{ .Values.ui.apiVersion | default (first (splitList "@" (toString .Values.api.image.tag))) | quote }}
+          value: {{ .Values.ui.apiVersion | default (printf "v%s" (trimPrefix "v" (first (splitList "@" (toString .Values.api.image.tag))))) | quote }}
         - name: REACT_APP_BANNER_IMAGE
           value: {{ .Values.ui.bannerImage }}
         # In-cluster PostgREST used server-side by open-balena-ui >= 0.8 (/admin-db routes).
