@@ -16,10 +16,6 @@ metadata:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  {{- with .Values.db.affinity }}
-  affinity:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
   serviceName: {{ include "openbalena.fullname" . }}-db
   selector:
     matchLabels:
@@ -40,6 +36,10 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
+      {{- with .Values.db.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- with (coalesce .Values.db.priorityClassName .Values.global.priorityClassName) }}
       priorityClassName: {{ . | quote }}
       {{- end }}

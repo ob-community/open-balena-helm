@@ -15,10 +15,6 @@ metadata:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  {{- with .Values.remote.affinity }}
-  affinity:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
   selector:
     matchLabels:
       {{- include "openbalena.selectorLabels" . | nindent 6 }}
@@ -38,6 +34,10 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
+      {{- with .Values.remote.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- with (coalesce .Values.remote.priorityClassName .Values.global.priorityClassName) }}
       priorityClassName: {{ . | quote }}
       {{- end }}

@@ -16,10 +16,6 @@ metadata:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  {{- with .Values.s3.affinity }}
-  affinity:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
   serviceName: {{ include "openbalena.fullname" . }}-s3
   selector:
     matchLabels:
@@ -40,6 +36,10 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
+      {{- with .Values.s3.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- with (coalesce .Values.s3.priorityClassName .Values.global.priorityClassName) }}
       priorityClassName: {{ . | quote }}
       {{- end }}

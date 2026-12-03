@@ -16,10 +16,6 @@ metadata:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  {{- with .Values.builder.arm64.affinity }}
-  affinity:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
   strategy:
     type: Recreate
   selector:
@@ -41,6 +37,10 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
+      {{- with .Values.builder.arm64.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- with (coalesce .Values.builder.arm64.priorityClassName .Values.global.priorityClassName) }}
       priorityClassName: {{ . | quote }}
       {{- end }}
